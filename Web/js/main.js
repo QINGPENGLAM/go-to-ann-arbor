@@ -12,6 +12,7 @@ import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
 import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
 import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS } from './city-config.js';
+import { LandmarkWalk } from './quests.js';
 import { buildKayakLaunches } from './kayak-launches.js';
 import { buildLivery } from './gallup-livery.js';
 import { buildCityGrid, restoreCityGrid } from './city-grid.js';
@@ -1544,7 +1545,10 @@ async function initApp() {
   let hudChosen = false;
   // (once the eye's button works: run once below, where it's wired up, and again whenever a touch screen turns up)
   const cleanViewOnTouch = () => {
-    if (touchControls.available && !hudChosen && hudToggleBtn && !document.body.classList.contains('hud-minimized')) hudToggleBtn.click();
+    if (touchControls.available && !hudChosen && hudToggleBtn && !document.body.classList.contains('hud-minimized')) {
+      hudToggleBtn.click();
+      document.body.classList.add('touch-quest-hud');
+    }
   };
   touchControls.onAvailabilityChange = () => {
     placeModeIndicator();
@@ -2012,8 +2016,9 @@ async function initApp() {
   function showNotice(text, secs = 1.6, kind = null) {
     if (!noticeEl) { noticeEl = document.createElement('div'); noticeEl.className = 'notice'; document.body.appendChild(noticeEl); }
     noticeEl.classList.toggle('citation', kind === 'citation');
+    noticeEl.classList.toggle('mission', kind === 'mission');
     // (just above the controls at the bottom: their hint line and the mode switch, wherever this layout puts them)
-    const controls = document.querySelector('.hud-bottom-center')?.getBoundingClientRect();
+    const controls = kind !== 'mission' && document.querySelector('.hud-bottom-center')?.getBoundingClientRect();
     noticeEl.style.bottom = controls?.height ? `${Math.max(16, window.innerHeight - controls.top + 14)}px` : '';
     noticeEl.textContent = text;
     noticeEl.classList.add('show');
@@ -2936,6 +2941,82 @@ async function initApp() {
     },
     onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
   });
+
+  const landmarkWalk = new LandmarkWalk(LANDMARKS, TELEPORT_LOCATIONS);
+  const walkProgress = document.getElementById('hud-landmark-walk');
+  const walkButton = document.getElementById('map-landmark-walk');
+  const startWalkButton = document.getElementById('start-landmark-walk');
+  const startHuntButton = document.getElementById('start-clue-hunt');
+  const mapHuntButton = document.getElementById('map-clue-hunt');
+  const clueActions = document.getElementById('clue-actions');
+  function updateWalkHud() {
+    const stop = landmarkWalk.target;
+    walkProgress.hidden = !stop;
+    startWalkButton.hidden = !!stop;
+    startHuntButton.hidden = mapHuntButton.hidden = !!stop;
+    clueActions.hidden = !landmarkWalk.searching;
+    const instruction = landmarkWalk.searching ? stop.clue : stop && `${stop.instruction} on foot`;
+    walkProgress.textContent = stop
+      ? `${landmarkWalk.completed}/${landmarkWalk.stops.length} · ${instruction}` : '';
+    if (stop) walkButton.textContent = landmarkWalk.searching ? 'Show clue hint' : 'Route to next stop';
+    else {
+      startWalkButton.textContent = landmarkWalk.completed && landmarkWalk.mode === 'walk' ? 'Replay landmark walk' : 'Start landmark walk';
+      startHuntButton.textContent = landmarkWalk.completed && landmarkWalk.mode === 'hunt' ? 'Replay clue hunt' : 'Start clue hunt';
+      walkButton.textContent = startWalkButton.textContent;
+      mapHuntButton.textContent = startHuntButton.textContent;
+    }
+  }
+  updateWalkHud();
+  let walkWaypoint = null;
+  function routeToWalkTarget() {
+    const { x, z, name } = landmarkWalk.target;
+    walkWaypoint = { x, z, name };
+    mapSystem.waypoint = walkWaypoint;
+    if (mapSystem.isFullMapOpen) mapSystem.renderFullMap();
+  }
+  function startLandmarkWalk(mode) {
+    landmarkWalk.start(mode);
+    updateWalkHud();
+    routeToWalkTarget();
+    // Touch and clean view hide the radar. Show the starting route on the full map there.
+    if (!mapSystem.isFullMapOpen && (!mapSystem.miniCanvas?.clientWidth || document.body.classList.contains('hud-minimized'))) {
+      mapSystem.toggleFullMap(true);
+    }
+  }
+  startWalkButton.onclick = () => startLandmarkWalk('walk');
+  startHuntButton.onclick = mapHuntButton.onclick = () => startLandmarkWalk('hunt');
+  function showClueHint() {
+    const { answer, name } = landmarkWalk.target;
+    walkWaypoint = { x: answer.x, z: answer.z, name: `Clue at ${name}`, clueHint: true };
+    mapSystem.waypoint = walkWaypoint;
+    if (!mapSystem.isFullMapOpen) mapSystem.toggleFullMap(true);
+    mapSystem.viewCenterX = answer.x;
+    mapSystem.viewCenterZ = answer.z;
+    mapSystem.viewZoom = 3;
+    mapSystem.renderFullMap();
+  }
+  document.getElementById('hint-clue').onclick = showClueHint;
+  walkButton.onclick = () => {
+    if (landmarkWalk.searching) showClueHint();
+    else if (landmarkWalk.active) routeToWalkTarget();
+    else startLandmarkWalk('walk');
+  };
+  function showQuestProgress(notice) {
+    updateWalkHud();
+    if (!mapSystem.waypoint || mapSystem.waypoint === walkWaypoint) {
+      if (landmarkWalk.active && !landmarkWalk.searching) routeToWalkTarget();
+      else mapSystem.waypoint = null;
+    }
+    showNotice(notice, landmarkWalk.searching ? 1.6 : 4, 'mission');
+  }
+  document.getElementById('check-clue').onclick = () => {
+    if (!landmarkWalk.searching) return;
+    const player = controllerManager.getActiveEntity();
+    const onFoot = controllerManager.activeMode === 'person' && !player.onBus;
+    const notice = landmarkWalk.checkClue(player.position, onFoot);
+    if (notice) showQuestProgress(notice);
+    else showNotice(onFoot ? 'Keep looking. Try Hint to mark the spot.' : 'Check the clue on foot.');
+  };
   // the road work on the maps: the middle of each closed block
   // bike racks and bus stops, as small dots once zoomed in (city-map.js drawSpots)
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
@@ -2971,6 +3052,7 @@ async function initApp() {
 
   if (hudToggleBtn) {
     hudToggleBtn.addEventListener('click', () => {
+      document.body.classList.remove('touch-quest-hud');
       document.body.classList.toggle('hud-minimized');
       const isMin = document.body.classList.contains('hud-minimized');
       hudToggleBtn.setAttribute('aria-pressed', String(isMin));
@@ -3515,6 +3597,11 @@ async function initApp() {
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    if (landmarkWalk.active) {
+      const player = controllerManager.getActiveEntity();
+      const notice = landmarkWalk.update(player.position, controllerManager.activeMode === 'person' && !player.onBus);
+      if (notice) showQuestProgress(notice);
+    }
     {
       const cm = controllerManager, look = cm.carLook;
       const mode = cm.activeMode, inCar = mode === 'car' && !cm.entities.car.bike;

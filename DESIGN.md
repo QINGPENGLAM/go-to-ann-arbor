@@ -2,9 +2,11 @@
 
 ## Gameplay
 
-Open the full map (M) and choose **Start landmark walk**. First visit the east side of Burton Memorial Tower, then the Diag campus walk, and finish at the Liberty Street entrance to Graffiti Alley. Travel any way you like. Each stop checks in automatically when you are on foot within 25 m of its viewpoint. Arriving by teleport counts once on foot.
+Choose **Start landmark walk** on the HUD or full map (M). Each walk visits Burton Memorial Tower’s east side, the Diag campus walk, and the Liberty Street entrance to Graffiti Alley in a shuffled order. Replay picks a different order and starts away from the previous finish. GPS routes to the first landmark and advances at each check-in. A personal waypoint takes priority. Travel any way you like. Each stop checks in automatically when you are on foot within 25 m of its viewpoint. Arriving by teleport counts once on foot.
 
-The walk is opt-in. Players can take detours, switch modes, or use other activities at any time. While the walk is active, a HUD line shows the next objective, for example **1/3 · Visit the Diag campus walk**. The final check-in shows **Landmark walk complete · 3/3** and hides the quest line. Player one can replay the walk from the map during the session.
+The walk is opt-in. Players can take detours, switch modes, or use other activities at any time. A HUD line shows the next objective. Each check-in shows a banner with the landmark name and count, headed **Objective complete** or, at the last stop, **Mission complete · 3/3**. The quest line then hides. Player one can replay the walk during the session.
+
+**Clue Hunt** is a second option on the HUD and full map. It uses the same shuffled stops. Arriving on foot reveals a clue about an object modeled at that landmark. The player finds it and selects **Check clue**. **Hint** zooms the map to the answer. A successful check advances the GPS to the next landmark and the third solve completes the hunt.
 
 ## Technical approach and affected files
 
@@ -12,15 +14,16 @@ The game runs directly from `Web/` as static ES modules. `Web/js/main.js` connec
 
 | File | Proposed responsibility |
 | --- | --- |
-| `Web/js/quests.js` (new) | Define the ordered stops (`burton`, `diag`, `graffiti`) and track the current index. Given the player’s x/z position, on-foot status and current target, advance once when horizontal distance is ≤25 m. Return the check-in or completion event for the UI. |
+| `Web/js/quests.js` (new) | Shuffle the three stops at the start of each walk (`burton`, `diag`, `graffiti`) and track the current index. Given the player’s x/z position, on-foot status and current target, advance once when horizontal distance is ≤25 m. Return the check-in or completion event for the UI. |
 | `Web/js/main.js` | Look up stop names in `LANDMARKS` and arrival coordinates in `TELEPORT_LOCATIONS`, both in `city-config.js`. After `controllerManager.update`, read `getActiveEntity().position` from player one. Count Walk mode (`activeMode === 'person'`) when the person is off the bus (`!person.onBus`). Bind map buttons, update the HUD on progress changes, and announce check-ins with `showNotice`. |
 | `Web/index.html`, `Web/css/style.css` | Add a start/replay button and an active-tour **Route to next stop** button to the full map. Style the progress line with the existing HUD panels. |
 
-**Navigation and feasibility.** On request, copy the current viewpoint into `mapSystem.waypoint` as `{ x, z, name }`. The existing `city-map.js` draws the route on both maps and clears it near arrival. Track the objective separately so a driver can follow the route, park, and check in on foot after the route disappears. All three viewpoints already exist. Playtest the radius at Graffiti Alley, where the entrance is close to the street.
+**Navigation and feasibility.** On start, replay, an intermediate check-in with no personal waypoint, or **Route to next stop**, copy the current viewpoint into `mapSystem.waypoint` as `{ x, z, name }`. The existing `city-map.js` draws the route on both maps and clears it near arrival. When the radar is hidden, starting the walk opens the full map. Track the objective separately so a driver can follow the route, park, and check in on foot after the route disappears.
 
 ## Acceptance criteria and testing
 
 - Exercise the quest logic with fixed positions. At 26 m the count holds. At 25 m on foot it advances once. Lingering, visiting a later stop early, passing in a vehicle (including as a bus passenger), and arrivals by player two leave the count unchanged. Check player ownership in split screen.
-- Serve `Web/` locally and play the route. Verify the objective and count after each arrival, including a bike-to-walk check-in and a teleport. Confirm one completion notice and a replay starting at 0/3.
-- Before starting, walk through the first stop and verify that the quest HUD stays hidden and no check-in fires. Set a personal waypoint and start the walk. Verify the waypoint persists until **Route to next stop** is chosen. Inspect that route on both maps, replace it with a personal waypoint, and finish on foot. Confirm that check-ins preserve the personal waypoint and map search and teleport still work.
+- Serve `Web/` locally and play the route. Verify the objective and count after each arrival, including a bike-to-walk check-in and a teleport. Follow both automatic route changes without pressing the route button. Confirm one completion notice and a replay starting at 0/3 with a different order.
+- Before starting, walk through the first stop and verify that the progress line stays hidden and no check-in fires. Set a personal waypoint and start the walk. Verify that the first route appears automatically, inspect it on both maps, replace it with a personal waypoint, and finish on foot. Confirm that check-ins preserve the personal waypoint and map search and teleport still work.
 - Run `sh Assets/Tools/check-js.sh Web/js/quests.js Web/js/main.js` and check the output for syntax failures.
+- In Clue Hunt, try checking at the entrance, on a bike, and beside the answer on foot. Only the last check should advance. Verify the hint marker stays visible nearby, all three solves and replay work, and Landmark Walk still checks in automatically.
