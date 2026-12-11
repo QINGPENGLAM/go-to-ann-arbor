@@ -12,7 +12,10 @@ import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
 import { carRatios, newGearState, shiftGear, engineRPM } from './gearbox.js';
 import { getLocationLabel, isTypingInField, ROADS, LANDMARKS, TELEPORT_LOCATIONS } from './city-config.js';
+import { setupFeatureGuide } from './feature-guide.js';
 import { LandmarkWalk } from './quests.js';
+import { ParachuteDarts } from './parachute-darts.js';
+import { PostcardChallenge } from './postcard.js';
 import { buildKayakLaunches } from './kayak-launches.js';
 import { buildLivery } from './gallup-livery.js';
 import { buildCityGrid, restoreCityGrid } from './city-grid.js';
@@ -1895,6 +1898,7 @@ async function initApp() {
   function resetGame() {
     const cm = controllerManager;
     const p = cm.entities.person;
+    darts.close();
     // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
     // with it)
     if (golf.active) golf.quit();
@@ -2906,6 +2910,7 @@ async function initApp() {
   // the landmark last teleported to, and where the player landed for it (the teleport buttons, below)
   let arrival = null;
   function teleportTo(x, z, heading = Math.PI, lookUp) {
+    darts.close();
     arrival = null;
     endChampionFlyover();
     const destination = controllerManager.teleportActiveTo(x, z, heading);
@@ -2942,7 +2947,37 @@ async function initApp() {
     onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
   });
 
+  function playerOnFoot() {
+    const person = controllerManager.entities.person;
+    return controllerManager.activeMode === 'person' && !person.onBus && !person.chute;
+  }
+
+  const featureGuide = setupFeatureGuide();
   const landmarkWalk = new LandmarkWalk(LANDMARKS, TELEPORT_LOCATIONS);
+  const darts = new ParachuteDarts(scene, controllerManager, (x, z, altitude, heading) => {
+    const cm = controllerManager;
+    if (golf.active) golf.quit();
+    if (fishing.active) fishing.quit();
+    selectMode('person');
+    cm.standUp();
+    cm.leaveSwing(false);
+    cm.teleportActiveTo(x, z, heading);
+    const person = cm.entities.person;
+    person.position.set(x, altitude, z);
+    person.chaseHeight = 19;
+    touchControls.reset();
+    gamepadControls.reset();
+    cameraSystem.resetForTeleport();
+    selectCamera('chase', true);
+    const on = input();
+    return { chute: cm.startChute(), jump: (on.kind === 'keyboard' ? label('Space', on) : label(BUTTON.A, on)) || 'Jump' };
+  });
+  const postcard = new PostcardChallenge(() => {
+    selectMode('person');
+    const { x, z, heading } = TELEPORT_LOCATIONS.graffiti;
+    teleportTo(x, z, heading);
+    selectCamera('pov', true);
+  });
   const walkProgress = document.getElementById('hud-landmark-walk');
   const walkButton = document.getElementById('map-landmark-walk');
   const startWalkButton = document.getElementById('start-landmark-walk');
@@ -3012,7 +3047,7 @@ async function initApp() {
   document.getElementById('check-clue').onclick = () => {
     if (!landmarkWalk.searching) return;
     const player = controllerManager.getActiveEntity();
-    const onFoot = controllerManager.activeMode === 'person' && !player.onBus;
+    const onFoot = playerOnFoot();
     const notice = landmarkWalk.checkClue(player.position, onFoot);
     if (notice) showQuestProgress(notice);
     else showNotice(onFoot ? 'Keep looking. Try Hint to mark the spot.' : 'Check the clue on foot.');
@@ -3597,9 +3632,10 @@ async function initApp() {
       controllerManager.swings.update(dt, swingFoci, swingCreak);
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    darts.update();
     if (landmarkWalk.active) {
       const player = controllerManager.getActiveEntity();
-      const notice = landmarkWalk.update(player.position, controllerManager.activeMode === 'person' && !player.onBus);
+      const notice = landmarkWalk.update(player.position, playerOnFoot());
       if (notice) showQuestProgress(notice);
     }
     {
@@ -3894,6 +3930,9 @@ async function initApp() {
       starsPart.made.update(cameraSystem.camera, starsAt(cameraSystem.camera));
     } else renderPipeline.render();
     gpuTime.end();
+    if (postcard.pending && !mapCovers && !mapSystem.isFullMapOpen) {
+      postcard.capture(renderer.domElement, cameraSystem.camera, split.drawn, playerOnFoot());
+    }
     mark('render');
     prof.n++;
     prof.draws += renderer.info.render.drawCalls;
@@ -3943,6 +3982,7 @@ async function initApp() {
         // Lamp's preview draws no frames on a screen, so a fade would never finish there: it goes at once.
         if (loadingOverlay && window.lampPreview) loadingOverlay.style.transition = 'none';
         if (loadingOverlay) loadingOverlay.classList.add('hidden');
+        featureGuide.welcome();
         warm.compiled = true;
         // every kind of car ready to get into, compiled a few seconds into play (compileLater)
         compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });
@@ -4113,7 +4153,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); darts.dispose(); featureGuide.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }
