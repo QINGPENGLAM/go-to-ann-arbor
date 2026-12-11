@@ -27,3 +27,15 @@ The game runs directly from `Web/` as static ES modules. `Web/js/main.js` connec
 - Before starting, walk through the first stop and verify that the progress line stays hidden and no check-in fires. Set a personal waypoint and start the walk. Verify that the first route appears automatically, inspect it on both maps, replace it with a personal waypoint, and finish on foot. Confirm that check-ins preserve the personal waypoint and map search and teleport still work.
 - Run `sh Assets/Tools/check-js.sh Web/js/quests.js Web/js/main.js` and check the output for syntax failures.
 - In Clue Hunt, try checking at the entrance, on a bike, and beside the answer on foot. Only the last check should advance. Verify the hint marker stays visible nearby, all three solves and replay work, and Landmark Walk still checks in automatically.
+
+## Expanded scope · December 11
+
+The original Landmark Walk design was committed in `75d25dc`. The first draft PR added Clue Hunt in `801cdaa`. This addendum records the activities and onboarding added after that draft.
+
+| Addition | Implementation | Acceptance check |
+| --- | --- | --- |
+| Postcard Challenge | Match an in-game photograph of Graffiti Alley. `postcard.js` crops the rendered view and compares camera position and orientation with the reference. A match saves the player’s photo through Lamp storage. | Reject a shot from a vehicle. Follow movement and aim hints on foot, compare both photos, and reopen after reload to see the saved match. |
+| Parachute Darts | Start above Pioneer High’s track. `parachute-darts.js` uses the field coordinates from `football-fields.js` and the chute and landing physics from `controllers.js`. Safe landings score at 4, 12 and 24 m from center. | Verify all three rings, a miss, and a hard landing. Retry from the same drop, retain the closest safe landing on reload, and exit midair to resume normal parachuting. |
+| First-visit feature guide | After the first rendered frame, `feature-guide.js` anchors a HUD bubble to each of the four activities. Players can advance, skip, play immediately, or reopen the guide. | Check the four targets at desktop and phone widths, keyboard navigation, direct activity launch, and remembered dismissal. |
+
+The additions share the existing HUD in `Web/index.html` and `Web/css/style.css`. `main.js` connects the activities to player one, the camera and the render loop. Airborne parachutists and bus passengers are ineligible for on-foot objectives. Quest progress lasts for the session. Postcards, best landings and guide dismissal are stored on the device.
